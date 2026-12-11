@@ -54,23 +54,7 @@ jobs:
           IMG_MK="target/linux/ipq50xx/image/Makefile"
           if [ -f "$IMG_MK" ]; then
             grep -n "define Device/" "$IMG_MK" | head -n 20 || true
-            cat << 'INNER_EOF' >> "$IMG_MK"
-
-define Device/vikoomlink_kt-6pro
-  $(call Device/FitImageLzma)
-  DEVICE_VENDOR := VIKOOMLINK
-  DEVICE_MODEL := KT-6PRO
-  SOC := ipq5018
-  DEVICE_DTS := qcom-ipq5018-vikoomlink-kt6pro
-  DEVICE_DTS_CONFIG := config@mp03.1
-  BLOCKSIZE := 128k
-  PAGESIZE := 2048
-  DEVICE_PACKAGES := ath11k-firmware-ipq5018 kmod-ath11k-ahb
-  IMAGES := sysupgrade.bin
-  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
-endef
-TARGET_DEVICES += vikoomlink_kt-6pro
-INNER_EOF
+            printf '\ndefine Device/vikoomlink_kt-6pro\n  $(call Device/FitImageLzma)\n  DEVICE_VENDOR := VIKOOMLINK\n  DEVICE_MODEL := KT-6PRO\n  SOC := ipq5018\n  DEVICE_DTS := qcom-ipq5018-vikoomlink-kt6pro\n  DEVICE_DTS_CONFIG := config@mp03.1\n  BLOCKSIZE := 128k\n  PAGESIZE := 2048\n  DEVICE_PACKAGES := ath11k-firmware-ipq5018 kmod-ath11k-ahb\n  IMAGES := sysupgrade.bin\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\nendef\nTARGET_DEVICES += vikoomlink_kt-6pro\n' >> "$IMG_MK"
           fi
 
           sed -i 's/sim,ax3000t/sim,ax3000t|vikoomlink,kt-6pro/g' target/linux/ipq50xx/base-files/etc/board.d/* 2>/dev/null || true
