@@ -1,0 +1,102 @@
+name: Build Firmware for VIKOOMLINK KT-6PRO
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Free Disk Space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+          bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib \
+          git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev \
+          libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev \
+          libssl-dev libtool lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python3 \
+          python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig \
+          texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
+
+      - name: Clone QSDK IPQ50xx Source
+        run: |
+          git clone -b ipq50xx-qsdk-kernel-5.4-openwrt-21.02-qsdk-11.5.05.841.1029 https://github.com/hzyitc/openwrt-redmi-ax3000.git openwrt
+          cd openwrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Inject VIKOOMLINK KT-6PRO Device Profile
+        run: |
+          cd openwrt
+          # البحث عن ملف DTS المرجعي في شجرة المصدر واستنساخه لـ vikoomlink-kt6pro
+          DTS_DIR="target/linux/ipq50xx/files-5.4/arch/arm/boot/dts"
+          BASE_DTS=$(ls $DTS_DIR/*ax3000*.dts $DTS_DIR/*mp03*.dts 2>/dev/null | head -n 1)
+          echo "Using base DTS: $BASE_DTS"
+          cp "$BASE_DTS" "$DTS_DIR/qcom-ipq5018-vikoomlink-kt6pro.dts"
+          sed -i 's/model = .*/model = "VIKOOMLINK KT-6PRO";/' "$DTS_DIR/qcom-ipq5018-vikoomlink-kt6pro.dts"
+          sed -i 's/compatible = .*/compatible = "vikoomlink,kt-6pro", "qcom,ipq5018";/' "$DTS_DIR/qcom-ipq5018-vikoomlink-kt6pro.dts"
+
+          # إضافة تعريف الجهاز في target/linux/ipq50xx/image/Makefile
+          cat << 'INNER_EOF' >> target/linux/ipq50xx/image/Makefile
+
+          define Device/vikoomlink_kt-6pro
+            $(call Device/FitImageLzma)
+            DEVICE_VENDOR := VIKOOMLINK
+            DEVICE_MODEL := KT-6PRO
+            SOC := ipq5018
+            DEVICE_DTS := qcom-ipq5018-vikoomlink-kt6pro
+            DEVICE_DTS_CONFIG := config@mp03.1
+            BLOCKSIZE := 128k
+            PAGESIZE := 2048
+            DEVICE_PACKAGES := ath11k-firmware-ipq5018 kmod-ath11k-ahb
+            IMAGES := sysupgrade.bin
+            IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+          endef
+          TARGET_DEVICES += vikoomlink_kt-6pro
+          INNER_EOF
+
+          # تسجيل البورد في ملفات الترقية والشبكة
+          sed -i 's/sim,ax3000t/sim,ax3000t|vikoomlink,kt-6pro/g' target/linux/ipq50xx/base-files/etc/board.d/* 2>/dev/null || true
+          sed -i 's/sim,ax3000t/sim,ax3000t|vikoomlink,kt-6pro/g' target/linux/ipq50xx/base-files/lib/upgrade/* 2>/dev/null || true
+
+      - name: Load Config & Custom Files
+        run: |
+          cp config/kt6pro.config openwrt/.config
+          if [ -d "files" ]; then
+            cp -r files openwrt/files
+          fi
+          cd openwrt
+          make defconfig
+
+      - name: Download Packages
+        run: |
+          cd openwrt
+          make download -j$(nproc)
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Compile Firmware
+        run: |
+          cd openwrt
+          make -j$(nproc) || make -j1 V=s
+
+      - name: Organize Firmware Output
+        run: |
+          mkdir -p firmware_output
+          cp -r openwrt/bin/targets/ipq50xx/arm/* firmware_output/
+
+      - name: Upload Firmware Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VIKOOMLINK-KT-6PRO-Firmware
+          path: firmware_output/
+          retention-days: 14
