@@ -37,34 +37,42 @@ jobs:
       - name: Inject VIKOOMLINK KT-6PRO Device Profile
         run: |
           cd openwrt
-          # البحث عن ملف DTS المرجعي في شجرة المصدر واستنساخه لـ vikoomlink-kt6pro
-          DTS_DIR="target/linux/ipq50xx/files-5.4/arch/arm/boot/dts"
-          BASE_DTS=$(ls $DTS_DIR/*ax3000*.dts $DTS_DIR/*mp03*.dts 2>/dev/null | head -n 1)
-          echo "Using base DTS: $BASE_DTS"
-          cp "$BASE_DTS" "$DTS_DIR/qcom-ipq5018-vikoomlink-kt6pro.dts"
-          sed -i 's/model = .*/model = "VIKOOMLINK KT-6PRO";/' "$DTS_DIR/qcom-ipq5018-vikoomlink-kt6pro.dts"
-          sed -i 's/compatible = .*/compatible = "vikoomlink,kt-6pro", "qcom,ipq5018";/' "$DTS_DIR/qcom-ipq5018-vikoomlink-kt6pro.dts"
+          echo "=== Searching DTS & Image Makefile ==="
+          find target/linux/ipq50xx -maxdepth 6 -name "*.dts*" | head -n 50
+          ls -la target/linux/ipq50xx/image/
 
-          # إضافة تعريف الجهاز في target/linux/ipq50xx/image/Makefile
-          cat << 'INNER_EOF' >> target/linux/ipq50xx/image/Makefile
+          BASE_DTS=$(find target/linux/ipq50xx -name "*ipq5018*.dts" -o -name "*mp03*.dts" -o -name "*.dts" | head -n 1)
+          echo "Selected BASE_DTS: $BASE_DTS"
 
-          define Device/vikoomlink_kt-6pro
-            $(call Device/FitImageLzma)
-            DEVICE_VENDOR := VIKOOMLINK
-            DEVICE_MODEL := KT-6PRO
-            SOC := ipq5018
-            DEVICE_DTS := qcom-ipq5018-vikoomlink-kt6pro
-            DEVICE_DTS_CONFIG := config@mp03.1
-            BLOCKSIZE := 128k
-            PAGESIZE := 2048
-            DEVICE_PACKAGES := ath11k-firmware-ipq5018 kmod-ath11k-ahb
-            IMAGES := sysupgrade.bin
-            IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
-          endef
-          TARGET_DEVICES += vikoomlink_kt-6pro
-          INNER_EOF
+          if [ -n "$BASE_DTS" ]; then
+            TARGET_DTS_DIR=$(dirname "$BASE_DTS")
+            cp "$BASE_DTS" "$TARGET_DTS_DIR/qcom-ipq5018-vikoomlink-kt6pro.dts"
+            sed -i 's/model = .*/model = "VIKOOMLINK KT-6PRO";/' "$TARGET_DTS_DIR/qcom-ipq5018-vikoomlink-kt6pro.dts"
+            sed -i 's/compatible = .*/compatible = "vikoomlink,kt-6pro", "qcom,ipq5018";/' "$TARGET_DTS_DIR/qcom-ipq5018-vikoomlink-kt6pro.dts"
+          fi
 
-          # تسجيل البورد في ملفات الترقية والشبكة
+          IMG_MK="target/linux/ipq50xx/image/Makefile"
+          if [ -f "$IMG_MK" ]; then
+            grep -n "define Device/" "$IMG_MK" | head -n 20 || true
+            cat << 'INNER_EOF' >> "$IMG_MK"
+
+define Device/vikoomlink_kt-6pro
+  $(call Device/FitImageLzma)
+  DEVICE_VENDOR := VIKOOMLINK
+  DEVICE_MODEL := KT-6PRO
+  SOC := ipq5018
+  DEVICE_DTS := qcom-ipq5018-vikoomlink-kt6pro
+  DEVICE_DTS_CONFIG := config@mp03.1
+  BLOCKSIZE := 128k
+  PAGESIZE := 2048
+  DEVICE_PACKAGES := ath11k-firmware-ipq5018 kmod-ath11k-ahb
+  IMAGES := sysupgrade.bin
+  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+endef
+TARGET_DEVICES += vikoomlink_kt-6pro
+INNER_EOF
+          fi
+
           sed -i 's/sim,ax3000t/sim,ax3000t|vikoomlink,kt-6pro/g' target/linux/ipq50xx/base-files/etc/board.d/* 2>/dev/null || true
           sed -i 's/sim,ax3000t/sim,ax3000t|vikoomlink,kt-6pro/g' target/linux/ipq50xx/base-files/lib/upgrade/* 2>/dev/null || true
 
